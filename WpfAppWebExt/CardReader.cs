@@ -147,7 +147,7 @@ namespace WpfAppCard {
                             var pid = info.Trim('\0');
 
                             onPidRead?.Invoke(pid);
-                            onLog?.Invoke($"PID read: {pid}");
+//                            onLog?.Invoke($"PID read: {pid}");
                         }
                     }
                 } catch (PCSC.Exceptions.NoServiceException e) {

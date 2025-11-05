@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Controls;
@@ -34,11 +35,12 @@ namespace WpfAppWebExt {
 
                         // JSONを解析して命令を判定
                         if (json.Contains("\"command\":\"scan\"")) {
+                            StreamWriterHelper.WriteJsonAsync(_stdout, new { ok = "ok" }, System.Threading.CancellationToken.None).Wait();
                         }
-                        
+
                         // UI に表示（受信ログ）
                         await ReceiverLog.Dispatcher.InvokeAsync(() => {
-                            ReceiverLog.AppendText($"[受信] {json}\n");
+                            ReceiverLog.AppendText($"受信： {json}\n");
                             ReceiverLog.ScrollToEnd();
                         });
                     } catch (OperationCanceledException) {

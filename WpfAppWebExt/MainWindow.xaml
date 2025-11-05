@@ -20,22 +20,27 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <!-- 横並びで SenderLog の上に配置 -->
+        <StackPanel Grid.Row="0" Grid.Column="0" Margin="10" Orientation="Horizontal" VerticalAlignment="Top">
+            <TextBox Name="CardReaderNameBox" Width="230" Height="30" Margin="0,0,10,0"
+                     TextWrapping="NoWrap" VerticalScrollBarVisibility="Hidden"/>
+            <Button Name="ResetButton" Content="初期化" Width="50" Height="30"/>
+        </StackPanel>
+        <!-- 横並びで ReceiverLog の上に配置 -->
         <StackPanel Grid.Row="0" Grid.Column="1" Margin="10" Orientation="Horizontal" VerticalAlignment="Top">
             <TextBox Name="JsonInputBox" Width="230" Height="30" Margin="0,0,10,0"
                      TextWrapping="NoWrap" VerticalScrollBarVisibility="Hidden"/>
             <Button Name="SendJsonButton" Content="送信" Width="50" Height="30"/>
         </StackPanel>
 
-        <!-- ReceiverLog -->
+        <!-- SannerLog -->
         <TextBox Grid.Row="1" Grid.Column="0" Margin="10" TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
-                 Name="ReceiverLog" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
+                 Name="SannerLog" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
 
-        <!-- SenderLog -->
+        <!-- ReceiverLog -->
         <TextBox Grid.Row="1" Grid.Column="1" Margin="10" TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
-                 Name="SenderLog" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
+                 Name="ReceiverLog" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
 
         <!-- ErrorLog -->
         <TextBox Grid.Row="1" Grid.Column="2" Margin="10" TextWrapping="Wrap"

@@ -4,16 +4,19 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using WpfAppWebExt;
 
 namespace WpfAppCard {
     internal class CardReaderAdapter {
         private string _readerName;
         private Stream _stdoutStream;
+        private TextBox _readViewer;
         private TextBox _logViewer;
         public CardReader cardReader;
-        public CardReaderAdapter(string readerName, Stream stdoutStream, TextBox LogViewer) {
+        public CardReaderAdapter(string readerName, Stream stdoutStream, TextBox readViewer, TextBox LogViewer) {
             _readerName = readerName;
             _stdoutStream = stdoutStream;
+            _readViewer = readViewer;
             _logViewer = LogViewer;
             cardReader = new CardReader(_readerName);
         }
@@ -40,9 +43,10 @@ namespace WpfAppCard {
 
                 cardReader.CardInserted(monitor,
                     pid => {
-                        _logViewer.Dispatcher.Invoke(() => {
-                            _logViewer.AppendText($"PID: {pid}\n");
+                        _readViewer.Dispatcher.Invoke(() => {
+                            _readViewer.AppendText($"PID: {pid}\n");
                         });
+                        StreamWriterHelper.WriteJsonAsync(_stdoutStream, new { pid = pid }, System.Threading.CancellationToken.None).Wait();
                     },
                     msg => {
                         _logViewer.Dispatcher.Invoke(() => {

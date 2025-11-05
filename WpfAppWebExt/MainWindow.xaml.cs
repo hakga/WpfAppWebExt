@@ -1,4 +1,5 @@
-﻿using PCSC.Monitoring;
+﻿using PCSC;
+using PCSC.Monitoring;
 using System.IO;
 using System.Threading;
 using System.Windows;
@@ -15,7 +16,8 @@ namespace WpfAppWebExt {
         NativeMessageListener _listener;
         public MainWindow() {
             InitializeComponent();
-            _adapter = new CardReaderAdapter(readerName, Console.OpenStandardOutput(), ErrorLog);
+            CardReaderNameBox.Text = readerName;
+            _adapter = new CardReaderAdapter(readerName, _stdoutStream, SannerLog, ErrorLog);
             _listener = new NativeMessageListener(_stdoutStream, ReceiverLog, ErrorLog);
 
             Loaded += MainWindow_Loaded;
@@ -23,12 +25,12 @@ namespace WpfAppWebExt {
             SendJsonButton.Click += async (_, __) => {
                 string json = JsonInputBox.Text;
                 // ログに書き込み
-                SenderLog.AppendText($"[送信] {json}\n");
-                SenderLog.ScrollToEnd();
+                ErrorLog.AppendText($"送信： {json}\n");
+                ErrorLog.ScrollToEnd();
                 try {
                     await StreamWriterHelper.WriteJsonAsync(_stdoutStream, new { Text = JsonInputBox.Text }, CancellationToken.None);
                 } catch (Exception ex) {
-                    ErrorLog.AppendText($"[エラー] 送信失敗: {ex.Message}\n");
+                    ErrorLog.AppendText($"エラー：送信失敗: {ex.Message}\n");
                     ErrorLog.ScrollToEnd();
                 }
             };
