@@ -26,12 +26,14 @@ namespace WpfAppWebExt {
         }
         public async Task ListenToWeb() {
             try {
+                // Dispose 後もトークン参照で例外にならないよう CancellationToken を取得しておく
+                var token = _cts.Token;
                 using var _stdin = Console.OpenStandardInput();
 
-                while (!_cts.Token.IsCancellationRequested) {
+                while (!token.IsCancellationRequested) {
                     try {
                         // JSON長さ（4バイト）を待機（次メッセージ待ちはタイムアウトなし）
-                        byte[] lengthBytes = await StreamReaderHelper.ReadBytesAsync(_stdin, 4, null, _cts.Token);
+                        byte[] lengthBytes = await StreamReaderHelper.ReadBytesAsync(_stdin, 4, null, token);
                         int length = BinaryPrimitives.ReadInt32LittleEndian(lengthBytes);
 
                         // 不正な長さヘッダを検知した場合はストリーム同期不能のため受信ループを終了
@@ -41,7 +43,7 @@ namespace WpfAppWebExt {
                         }
 
                         // JSON本体を読み取り（ヘッダ受信後の本文待ちはタイムアウトあり）
-                        byte[] jsonBytes = await StreamReaderHelper.ReadBytesAsync(_stdin, length, BodyReadTimeoutMs, _cts.Token);
+                        byte[] jsonBytes = await StreamReaderHelper.ReadBytesAsync(_stdin, length, BodyReadTimeoutMs, token);
                         string json = Encoding.UTF8.GetString(jsonBytes);
 
                         // JSONを解析して命令を判定（汎用化）
@@ -52,7 +54,7 @@ namespace WpfAppWebExt {
                             // ルートが JSON オブジェクト以外でも受信ループを終了させずエラー応答を返して継続
                             if (root.ValueKind != JsonValueKind.Object) {
                                 AppendError($"JSONルート要素がオブジェクトではありません: {root.ValueKind}");
-                                await StreamWriterHelper.WriteJsonAsync(_stdout, new { error = "invalid_json", message = "JSON root must be an object." }, System.Threading.CancellationToken.None);
+                                await StreamWriterHelper.WriteJsonAsync(_stdout, new { error = "invalid_json", message = "JSON root must be an object." }, token);
                                 continue;
                             }
 
@@ -73,6 +75,7 @@ namespace WpfAppWebExt {
                             }
 
                             object response;
+                            bool shouldStop = false;
 
                             // サンプルで想定するコマンド群（必要に応じて増やす／実処理を呼ぶ）
                             switch (command) {
@@ -87,8 +90,8 @@ namespace WpfAppWebExt {
                                     response = new { pong = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
                                     break;
                                 case "stop":
-                                    // 受信ループを停止する例
-                                    _cts.Cancel();
+                                    // 応答を送り終えてからループを停止する
+                                    shouldStop = true;
                                     response = new { ok = "stopping" };
                                     break;
                                 case "echo":
@@ -100,17 +103,17 @@ namespace WpfAppWebExt {
                                     break;
                             }
 
-                            await StreamWriterHelper.WriteJsonAsync(_stdout, response, System.Threading.CancellationToken.None);
+                            await StreamWriterHelper.WriteJsonAsync(_stdout, response, token);
+                            if (shouldStop) {
+                                _cts.Cancel();
+                            }
                         } catch (JsonException jex) {
                             AppendError("JSON parse error: " + jex.Message);
-                            await StreamWriterHelper.WriteJsonAsync(_stdout, new { error = "invalid_json", message = jex.Message }, System.Threading.CancellationToken.None);
+                            await StreamWriterHelper.WriteJsonAsync(_stdout, new { error = "invalid_json", message = jex.Message }, token);
                         }
 
-                        // UI に表示（受信ログ）
-                        await ReceiverLog.Dispatcher.InvokeAsync(() => {
-                            ReceiverLog.AppendText($"受信： {json}\n");
-                            ReceiverLog.ScrollToEnd();
-                        });
+                        // UI に表示（終了処理中でも例外にならないよう安全に非同期更新）
+                        AppendTextSafe(ReceiverLog, $"受信： {json}\n");
                     } catch (TimeoutException tex) {
                         AppendError($"本文の受信がタイムアウトしました: {tex.Message}");
                         break;
@@ -120,19 +123,38 @@ namespace WpfAppWebExt {
                     } catch (EndOfStreamException) {
                         AppendError("ストリームが閉じられました。終了します。");
                         break;
+                    } catch (ObjectDisposedException) {
+                        // ウィンドウ終了時のストリーム・CTS 破棄による終了
+                        break;
                     } catch (Exception ex) {
                         AppendError($"エラー: {ex.Message}");
                         break;
                     }
                 }
+            } catch (ObjectDisposedException) {
+                // 終了処理中の破棄は無視
             } catch (Exception ex) {
                 AppendError($"初期化失敗: {ex.Message}");
             }
         }
-        // エラーログにメッセージ追加
+
+        // エラーログにメッセージ追加（同期 Dispatcher.Invoke を避け、シャットダウン中も安全にスキップ）
         private void AppendError(string message) {
-            ErrorLog.Dispatcher.Invoke(() => {
-                ErrorLog.AppendText($"[エラー] {message}\n");
+            AppendTextSafe(ErrorLog, $"[エラー] {message}\n");
+        }
+
+        private static void AppendTextSafe(TextBox target, string text) {
+            var dispatcher = target.Dispatcher;
+            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) {
+                return;
+            }
+
+            _ = dispatcher.InvokeAsync(() => {
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) {
+                    return;
+                }
+                target.AppendText(text);
+                target.ScrollToEnd();
             });
         }
     }
