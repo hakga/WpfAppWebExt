@@ -18,7 +18,7 @@ namespace WpfAppWebExt {
             InitializeComponent();
             CardReaderNameBox.Text = readerName;
             _adapter = new CardReaderAdapter(readerName, _stdoutStream, SannerLog, ErrorLog);
-            _listener = new NativeMessageListener(_stdoutStream, ReceiverLog, ErrorLog);
+            _listener = new NativeMessageListener(_stdoutStream, ReceiverLog, ErrorLog, new CancellationTokenSource());
 
             Loaded += MainWindow_Loaded;
 

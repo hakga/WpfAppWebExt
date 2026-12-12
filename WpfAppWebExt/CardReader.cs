@@ -1,4 +1,4 @@
-﻿using PCSC;
+using PCSC;
 using PCSC.Iso7816;
 using PCSC.Monitoring;
 using System;
@@ -90,9 +90,13 @@ namespace WpfAppCard {
                                 receivePci,
                                 receiveBuffer,
                                 receiveBuffer.Length);
+                            // 応答が不正(2バイト未満)な場合に SW1/SW2 参照で例外にならないよう整形
+                            static string FormatSw(ResponseApdu res) => res.IsValid ? $"{res.SW1:X2}{res.SW2:X2}" : "invalid";
+
+                            // GetData 応答の SW1/SW2=9000（正常終了）とデータ有無を検証
                             var responseGetData = new ResponseApdu(receiveBuffer, bytesReceived, IsoCase.Case2Short, rfidReader.Protocol);
-                            if (!responseGetData.HasData) {
-                                throw new ApplicationException("cannot read uid");
+                            if (!responseGetData.IsValid || responseGetData.SW1 != 0x90 || responseGetData.SW2 != 0x00 || !responseGetData.HasData) {
+                                throw new ApplicationException($"cannot read uid (SW={FormatSw(responseGetData)})");
                             }
 
                             byte[] ReadBinary(byte[] dataIn) {
@@ -112,38 +116,43 @@ namespace WpfAppCard {
                                     receivePci,
                                     receiveBuffer,
                                     receiveBuffer.Length);
-                                var responseApdu = new ResponseApdu(receiveBuffer, bytesReceivedSelectedFile, IsoCase.Case2Short, rfidReader.Protocol);
-                                if (responseApdu.IsValid) {
-                                    var apduReadBinary = new CommandApdu(IsoCase.Case2Short, rfidReader.Protocol) {
-                                        CLA = 0xFF,
-                                        Instruction = InstructionCode.ReadBinary,
-                                        P1 = 0x00,
-                                        P2 = 0x00,
-                                        Le = 0
-                                    };
-                                    var commandReadBinary = apduReadBinary.ToArray();
-                                    var bytesReceivedReadBinary = rfidReader.Transmit(
-                                        sendPci,
-                                        commandReadBinary,
-                                        commandReadBinary.Length,
-                                        receivePci,
-                                        receiveBuffer,
-                                        receiveBuffer.Length);
-                                    var responseApduReadBinary = new ResponseApdu(receiveBuffer, bytesReceivedReadBinary, IsoCase.Case2Short, rfidReader.Protocol);
-                                    if (responseApduReadBinary.HasData) {
-                                        var len = Math.Min(16, bytesReceivedReadBinary);
-                                        var outBuf = new byte[len];
-                                        Array.Copy(receiveBuffer, outBuf, len);
-                                        return outBuf;
-                                    }
+                                // SelectFile コマンドに合わせて Case4Short で解析し、SW1/SW2=9000 を検証
+                                var responseApdu = new ResponseApdu(receiveBuffer, bytesReceivedSelectedFile, IsoCase.Case4Short, rfidReader.Protocol);
+                                if (!responseApdu.IsValid || responseApdu.SW1 != 0x90 || responseApdu.SW2 != 0x00) {
+                                    throw new ApplicationException($"SelectFile failed (SW={FormatSw(responseApdu)})");
                                 }
-                                throw new ApplicationException("cannot read pid");
+
+                                var apduReadBinary = new CommandApdu(IsoCase.Case2Short, rfidReader.Protocol) {
+                                    CLA = 0xFF,
+                                    Instruction = InstructionCode.ReadBinary,
+                                    P1 = 0x00,
+                                    P2 = 0x00,
+                                    Le = 0
+                                };
+                                var commandReadBinary = apduReadBinary.ToArray();
+                                var bytesReceivedReadBinary = rfidReader.Transmit(
+                                    sendPci,
+                                    commandReadBinary,
+                                    commandReadBinary.Length,
+                                    receivePci,
+                                    receiveBuffer,
+                                    receiveBuffer.Length);
+                                // ReadBinary 応答の SW1/SW2=9000 とデータ有無を検証
+                                var responseApduReadBinary = new ResponseApdu(receiveBuffer, bytesReceivedReadBinary, IsoCase.Case2Short, rfidReader.Protocol);
+                                if (!responseApduReadBinary.IsValid || responseApduReadBinary.SW1 != 0x90 || responseApduReadBinary.SW2 != 0x00 || !responseApduReadBinary.HasData) {
+                                    throw new ApplicationException($"cannot read pid (SW={FormatSw(responseApduReadBinary)})");
+                                }
+
+                                // 末尾のステータスワード(SW1/SW2)混入を防ぐため GetData() でデータ本体のみ取得
+                                var data = responseApduReadBinary.GetData();
+                                var len = Math.Min(16, data.Length);
+                                var outBuf = new byte[len];
+                                Array.Copy(data, outBuf, len);
+                                return outBuf;
                             }
 
                             var receiveBytes = ReadBinary(new byte[] { 0x0B, 0x01 });
-                            byte[] buf = new byte[16];
-                            for (var i = 0; i < 16 && i < receiveBytes.Length; i++) buf[i] = receiveBytes[i];
-                            string info = System.Text.Encoding.ASCII.GetString(buf);
+                            string info = Encoding.ASCII.GetString(receiveBytes);
                             var pid = info.Trim('\0');
 
                             onPidRead?.Invoke(pid);
