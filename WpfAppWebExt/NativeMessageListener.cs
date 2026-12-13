@@ -6,7 +6,6 @@ using System.Text;
 using System.Threading;
 using System.Text.Json;
 using System.Threading.Tasks;
-using System.Windows.Controls;
 
 namespace WpfAppWebExt {
     class NativeMessageListener {
@@ -16,13 +15,15 @@ namespace WpfAppWebExt {
 
         private readonly CancellationTokenSource _cts;
         private readonly Stream _stdout;
-        private readonly TextBox ReceiverLog;
-        private readonly TextBox ErrorLog;
-        public NativeMessageListener(Stream stream, TextBox ReceiverLog, TextBox ErrorLog, CancellationTokenSource cancellationToken) {
+        // UI コントロール(TextBox)への直接依存を排除し、コールバック通知で疎結合化
+        private readonly Action<string> _onReceiveLog;
+        private readonly Action<string> _onErrorLog;
+
+        public NativeMessageListener(Stream stream, Action<string> onReceiveLog, Action<string> onErrorLog, CancellationTokenSource cancellationToken) {
             _stdout = stream;
-            this.ReceiverLog = ReceiverLog;
-            this.ErrorLog = ErrorLog;
-            this._cts = cancellationToken;
+            _onReceiveLog = onReceiveLog;
+            _onErrorLog = onErrorLog;
+            _cts = cancellationToken;
         }
         public async Task ListenToWeb() {
             try {
@@ -112,8 +113,8 @@ namespace WpfAppWebExt {
                             await StreamWriterHelper.WriteJsonAsync(_stdout, new { error = "invalid_json", message = jex.Message }, token);
                         }
 
-                        // UI に表示（終了処理中でも例外にならないよう安全に非同期更新）
-                        AppendTextSafe(ReceiverLog, $"受信： {json}\n");
+                        // コールバック経由で受信ログを通知
+                        _onReceiveLog($"受信： {json}\n");
                     } catch (TimeoutException tex) {
                         AppendError($"本文の受信がタイムアウトしました: {tex.Message}");
                         break;
@@ -138,24 +139,9 @@ namespace WpfAppWebExt {
             }
         }
 
-        // エラーログにメッセージ追加（同期 Dispatcher.Invoke を避け、シャットダウン中も安全にスキップ）
+        // エラーログをコールバック経由で通知
         private void AppendError(string message) {
-            AppendTextSafe(ErrorLog, $"[エラー] {message}\n");
-        }
-
-        private static void AppendTextSafe(TextBox target, string text) {
-            var dispatcher = target.Dispatcher;
-            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) {
-                return;
-            }
-
-            _ = dispatcher.InvokeAsync(() => {
-                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) {
-                    return;
-                }
-                target.AppendText(text);
-                target.ScrollToEnd();
-            });
+            _onErrorLog($"[エラー] {message}\n");
         }
     }
 }
