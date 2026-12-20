@@ -3,10 +3,24 @@ using PCSC.Exceptions;
 using PCSC.Iso7816;
 using PCSC.Monitoring;
 using System;
+using System.Diagnostics;
 using System.Text;
 using System.Threading;
+using WpfAppWebExt;
 
 namespace WpfAppCard {
+    /// <summary>
+    /// CardReader から上位（CardReaderAdapter）へ通知する構造化コールバック群。
+    /// </summary>
+    internal sealed class CardReaderCallbacks {
+        public Action<string>? OnCardDetected { get; init; }
+        public Action<string, string, TimeSpan>? OnPidReadSucceeded { get; init; }
+        public Action<string, string, string, Exception, TimeSpan>? OnPidReadFailed { get; init; }
+        public Action? OnCardRemoved { get; init; }
+        public Action<SCardError, Exception>? OnMonitorFaulted { get; init; }
+        public Action<EventLevel, string>? OnDiagnosticLog { get; init; }
+    }
+
     // ISCardMonitor の確実な解放のため IDisposable を実装
     internal class CardReader : IDisposable {
         private const int ReadRetryCount = 3;
@@ -23,20 +37,28 @@ namespace WpfAppCard {
             _readerName = readerName;
         }
 
-        // カンマ結合やエラー文字列混在を廃止し、利用可能なリーダー名を string[] で返す（失敗時は例外送出）
+        public bool IsMonitoring {
+            get {
+                lock (_syncLock) {
+                    return !_disposed && _monitor != null;
+                }
+            }
+        }
+
+        // 利用可能なリーダー名を string[] で返す（失敗時は例外送出）
         public static string[] DetectReaders() {
             using var ctx = ContextFactory.Instance.Establish(SCardScope.System);
             return ctx.GetReaders() ?? Array.Empty<string>();
         }
 
-        // 未使用だった外部 monitor 引数を廃止し、本クラス内で単一の ISCardMonitor を管理する
-        // onPidRead: 読み取った PID を渡すコールバック
-        // onLog: デバッグ/エラーメッセージを渡すコールバック（任意）
-        public void StartMonitoring(Action<string> onPidRead, Action<string>? onLog = null) {
+        /// <summary>
+        /// 単一の ISCardMonitor を生成し、カード検出・離脱・監視異常を構造化コールバックで通知する。
+        /// </summary>
+        public void StartMonitoring(CardReaderCallbacks callbacks) {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
             if (string.IsNullOrEmpty(_readerName)) {
-                onLog?.Invoke("Monitor not started: ReaderName is null or empty.");
+                callbacks.OnDiagnosticLog?.Invoke(EventLevel.Warn, "リーダー名が空のため監視を開始できません。");
                 return;
             }
 
@@ -45,37 +67,85 @@ namespace WpfAppCard {
 
             var monitor = MonitorFactory.Instance.Create(SCardScope.System);
 
-            // StatusChanged: 状態変化を通知（空ログ・リフレクション負荷を避け、必要時のみ拡張）
-            monitor.StatusChanged += (sender, stateArgs) => {
+            // StatusChanged は詳細調査用として DEBUG レベルで通知
+            monitor.StatusChanged += (_, stateArgs) => {
+                if (_disposed) {
+                    return;
+                }
                 try {
-                    onLog?.Invoke($"StatusChanged: {stateArgs.LastState} -> {stateArgs.NewState}");
-                } catch (Exception ex) {
-                    onLog?.Invoke($"StatusChanged logging error: {ex.Message}");
+                    callbacks.OnDiagnosticLog?.Invoke(
+                        EventLevel.Debug,
+                        $"リーダーステータス変化: {stateArgs.LastState} -> {stateArgs.NewState}");
+                } catch {
+                    // ログ通知側の例外で監視スレッドを落とさない
                 }
             };
 
-            // リーダー抜去や Smart Card サービス停止などの監視エラーを検知して通知
-            monitor.MonitorException += (sender, ex) => {
-                onLog?.Invoke($"MonitorException: {ex.SCardError} ({ex.Message})");
+            // リーダー抜去や Smart Card サービス停止などの監視異常を自動復旧トリガーとして通知
+            monitor.MonitorException += (_, ex) => {
+                if (_disposed) {
+                    return;
+                }
+                callbacks.OnMonitorFaulted?.Invoke(ex.SCardError, ex);
             };
 
-            monitor.CardInserted += (sender, args) => {
+            monitor.CardInserted += (_, _) => {
                 if (_disposed) {
                     return;
                 }
 
+                string correlationId = NativeMessageProtocol.NewCorrelationId();
+                var sw = Stopwatch.StartNew();
+                callbacks.OnCardDetected?.Invoke(correlationId);
+
                 try {
-                    string pid = ReadPidWithRetry(onLog);
-                    onPidRead?.Invoke(pid);
+                    string pid = ReadPidWithRetry(callbacks.OnDiagnosticLog);
+                    sw.Stop();
+                    callbacks.OnPidReadSucceeded?.Invoke(correlationId, pid, sw.Elapsed);
                 } catch (NoServiceException e) {
-                    onLog?.Invoke($"NoServiceException: {e.Message}");
+                    sw.Stop();
+                    callbacks.OnPidReadFailed?.Invoke(
+                        correlationId,
+                        $"PCSC_{e.SCardError}",
+                        $"Smart Card サービスが利用できません: {e.Message}",
+                        e,
+                        sw.Elapsed);
+                    callbacks.OnMonitorFaulted?.Invoke(e.SCardError, e);
                 } catch (PCSCException e) {
-                    onLog?.Invoke($"PCSCException: {e.SCardError} ({e.Message})");
+                    sw.Stop();
+                    callbacks.OnPidReadFailed?.Invoke(
+                        correlationId,
+                        $"PCSC_{e.SCardError}",
+                        $"カード読み取り失敗 ({e.SCardError}): {e.Message}",
+                        e,
+                        sw.Elapsed);
+                    if (IsFatalMonitorError(e.SCardError)) {
+                        callbacks.OnMonitorFaulted?.Invoke(e.SCardError, e);
+                    }
                 } catch (ApplicationException e) {
-                    onLog?.Invoke($"ApplicationException: {e.Message}");
+                    sw.Stop();
+                    callbacks.OnPidReadFailed?.Invoke(
+                        correlationId,
+                        "CARD_APDU_ERROR",
+                        $"カードデータ解析失敗: {e.Message}",
+                        e,
+                        sw.Elapsed);
                 } catch (Exception e) {
-                    onLog?.Invoke($"Exception: {e.Message}");
+                    sw.Stop();
+                    callbacks.OnPidReadFailed?.Invoke(
+                        correlationId,
+                        "CARD_READ_UNEXPECTED",
+                        $"カード読み取り中に予期しないエラーが発生しました: {e.Message}",
+                        e,
+                        sw.Elapsed);
                 }
+            };
+
+            monitor.CardRemoved += (_, _) => {
+                if (_disposed) {
+                    return;
+                }
+                callbacks.OnCardRemoved?.Invoke();
             };
 
             lock (_syncLock) {
@@ -86,17 +156,23 @@ namespace WpfAppCard {
                 _monitor = monitor;
             }
 
-            monitor.Start(_readerName);
-            onLog?.Invoke($"Monitor started for reader '{_readerName}'.");
+            try {
+                monitor.Start(_readerName);
+            } catch {
+                StopMonitoring();
+                throw;
+            }
         }
 
         // 非接触カードのかざし始めによる一時的な通信失敗を吸収するため短いリトライを行う
-        private string ReadPidWithRetry(Action<string>? onLog) {
+        private string ReadPidWithRetry(Action<EventLevel, string>? onDiagnosticLog) {
             for (int attempt = 1; ; attempt++) {
                 try {
                     return ReadPidOnce();
                 } catch (PCSCException ex) when (attempt < ReadRetryCount && !_disposed && IsTransientCardError(ex.SCardError)) {
-                    onLog?.Invoke($"カード読み取りリトライ ({attempt}/{ReadRetryCount - 1}): {ex.SCardError}");
+                    onDiagnosticLog?.Invoke(
+                        EventLevel.Warn,
+                        $"カード読み取りリトライ ({attempt}/{ReadRetryCount - 1}): {ex.SCardError}");
                     Thread.Sleep(ReadRetryDelayMs);
                 }
             }
@@ -108,7 +184,16 @@ namespace WpfAppCard {
                 and not SCardError.ServiceStopped
                 and not SCardError.RemovedCard
                 and not SCardError.NoSmartcard
-                and not SCardError.UnknownReader;
+                and not SCardError.UnknownReader
+                and not SCardError.ReaderUnavailable;
+
+        // USB抜去やサービス停止など、監視自体の自動復旧が必要な致命的エラーを判定
+        private static bool IsFatalMonitorError(SCardError error) =>
+            error is SCardError.NoService
+                or SCardError.ServiceStopped
+                or SCardError.UnknownReader
+                or SCardError.ReaderUnavailable
+                or SCardError.NoReadersAvailable;
 
         private string ReadPidOnce() {
             using var context = _contextFactory.Establish(SCardScope.System);

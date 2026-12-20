@@ -13,8 +13,24 @@ namespace WpfAppWebExt {
         // 複数スレッドからの同時書き込みによるフレーム混線を防ぐ排他ロック
         private static readonly SemaphoreSlim _writeLock = new(1, 1);
 
-        public static async Task WriteJsonAsync(Stream stream, object obj, CancellationToken token) {
-            string json = JsonSerializer.Serialize(obj);
+        /// <summary>
+        /// オブジェクトを JSON シリアライズして Native Messaging フレームとして排他書き込みし、
+        /// 書き込み・フラッシュ完了後にシリアライズ済み JSON 文字列を返す。
+        /// </summary>
+        public static Task<string> WriteJsonAsync(
+            Stream stream,
+            object obj,
+            CancellationToken token,
+            JsonSerializerOptions? options = null) {
+
+            string json = JsonSerializer.Serialize(obj, options ?? NativeMessageProtocol.SerializerOptions);
+            return WriteRawJsonAsync(stream, json, token);
+        }
+
+        /// <summary>
+        /// 既に JSON 文字列化済みのペイロードを検証・フレーム化して排他書き込みする。
+        /// </summary>
+        public static async Task<string> WriteRawJsonAsync(Stream stream, string json, CancellationToken token) {
             byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
 
             // Native Messaging の 1MB 送信上限チェック
@@ -36,6 +52,8 @@ namespace WpfAppWebExt {
             } finally {
                 _writeLock.Release();
             }
+
+            return json;
         }
     }
 }

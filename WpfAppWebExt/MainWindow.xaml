@@ -5,46 +5,603 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:WpfAppWebExt"
         mc:Ignorable="d"
-        Title="MainWindow" Height="500" Width="1000">
-    <Grid>
-        <!-- 2行 × 3列のグリッド -->
+        Title="WpfAppWebExt"
+        Height="780" Width="1080"
+        MinHeight="620" MinWidth="860"
+        Background="#F3F4F6"
+        FontFamily="Yu Gothic UI, Meiryo UI, Segoe UI">
+    <Window.Resources>
+        <Style x:Key="CardBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#D1D5DB"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="12,10"/>
+        </Style>
+
+        <Style x:Key="ActionButtonStyle" TargetType="Button">
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#9CA3AF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#111827"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+
+        <Style x:Key="FilterRadioStyle" TargetType="RadioButton">
+            <Setter Property="GroupName" Value="EventCategoryFilter"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="PillBorder"
+                                Background="White"
+                                BorderBrush="#D1D5DB"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="PillBorder" Property="Background" Value="#F3F4F6"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="PillBorder" Property="Background" Value="#1D4ED8"/>
+                                <Setter TargetName="PillBorder" Property="BorderBrush" Value="#1D4ED8"/>
+                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="12">
         <Grid.RowDefinitions>
+            <!-- ① 稼働状態モニター + 障害ガイダンス -->
             <RowDefinition Height="Auto"/>
-            <!-- 上部：送信UI -->
-            <RowDefinition Height="*"/>
-            <!-- 下部：ログ表示 -->
+            <!-- ② 最新カード情報 -->
+            <RowDefinition Height="Auto"/>
+            <!-- ③ イベントモニター（主領域） -->
+            <RowDefinition Height="*" MinHeight="180"/>
+            <!-- リサイズ用スプリッター -->
+            <RowDefinition Height="6"/>
+            <!-- ④ 選択イベント詳細 -->
+            <RowDefinition Height="185" MinHeight="135"/>
+            <!-- 診断ツール（既定折りたたみ） -->
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
 
-        <StackPanel Grid.Row="0" Grid.Column="0" Margin="10" Orientation="Horizontal" VerticalAlignment="Top">
-            <TextBox Name="CardReaderNameBox" Width="230" Height="30" Margin="0,0,10,0"
-                     TextWrapping="NoWrap" VerticalScrollBarVisibility="Hidden"/>
-            <Button Name="ResetButton" Content="初期化" Width="50" Height="30"/>
+        <!-- ========================================================= -->
+        <!-- ① 稼働状態モニター                                        -->
+        <!-- ========================================================= -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <!-- 総合状態バー＋常時表示操作ボタン -->
+            <Border x:Name="OverallStatusBanner"
+                    Background="#FFFBEB"
+                    BorderBrush="#F59E0B"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="14,10"
+                    Margin="0,0,0,8">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="UptimeText"
+                                   Text="稼働 00:00:00"
+                                   Foreground="#4B5563"
+                                   FontFamily="Consolas"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0"/>
+                        <Button x:Name="ReinitializeButton"
+                                Content="リーダー再初期化"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Click="ReinitializeButton_Click"/>
+                        <Button x:Name="PingButton"
+                                Content="通信確認"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Click="PingButton_Click"/>
+                        <Button x:Name="ErrorDetailButton"
+                                Content="エラー詳細"
+                                Style="{StaticResource ActionButtonStyle}"
+                                IsEnabled="False"
+                                Click="ErrorDetailButton_Click"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="OverallStatusIcon"
+                                   Text="▲"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#B45309"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0"/>
+                        <TextBlock Text="総合状態："
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Foreground="#111827"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock x:Name="OverallStatusText"
+                                   Text="初期化中"
+                                   FontSize="15"
+                                   FontWeight="Bold"
+                                   Foreground="#B45309"
+                                   VerticalAlignment="Center"
+                                   Margin="2,0,14,0"/>
+                        <TextBlock x:Name="OverallStatusSubText"
+                                   Text="カードリーダーおよびブラウザ接続状態を確認しています"
+                                   FontSize="12"
+                                   Foreground="#4B5563"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- 個別ステータスカード 3列 -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- カードリーダー状態 -->
+                <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock Text="カードリーダー" FontSize="11" Foreground="#6B7280" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="ReaderStatusIcon" DockPanel.Dock="Right" Text="●" FontSize="13" Foreground="#D97706"/>
+                        </DockPanel>
+                        <TextBlock x:Name="ReaderStatusText" Text="未初期化" FontSize="16" FontWeight="Bold" Foreground="#111827" Margin="0,2,0,2"/>
+                        <TextBlock x:Name="ReaderNameText" Text="Sony FeliCa Port/PaSoRi 3.0 0" FontSize="11" Foreground="#4B5563" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Chrome 接続状態 -->
+                <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock Text="Chrome" FontSize="11" Foreground="#6B7280" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="ChromeStatusIcon" DockPanel.Dock="Right" Text="●" FontSize="13" Foreground="#6B7280"/>
+                        </DockPanel>
+                        <TextBlock x:Name="ChromeStatusText" Text="未接続" FontSize="16" FontWeight="Bold" Foreground="#111827" Margin="0,2,0,2"/>
+                        <TextBlock x:Name="ChromeLastCommText" Text="最終通信: -" FontSize="11" Foreground="#4B5563" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- 通信状態 -->
+                <Border Grid.Column="4" Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock Text="通信状態" FontSize="11" Foreground="#6B7280" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="CommStatusIcon" DockPanel.Dock="Right" Text="●" FontSize="13" Foreground="#16A34A"/>
+                        </DockPanel>
+                        <TextBlock x:Name="CommStatusText" Text="正常" FontSize="16" FontWeight="Bold" Foreground="#111827" Margin="0,2,0,2"/>
+                        <TextBlock x:Name="CommMetricsText" Text="応答時間: - / ACK待機: 0件" FontSize="11" Foreground="#4B5563" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 障害発生時ガイダンスバナー（異常／自動復旧試行中のみ表示） -->
+            <Border x:Name="FailureGuidanceBanner"
+                    Visibility="Collapsed"
+                    Background="#FEF2F2"
+                    BorderBrush="#DC2626"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12,8"
+                    Margin="0,8,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="GuidanceTitleText" Text="障害が発生しました" FontWeight="Bold" Foreground="#991B1B" FontSize="13"/>
+                            <TextBlock x:Name="GuidanceTimeText" Text="" Foreground="#7F1D1D" FontSize="11" Margin="10,2,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="GuidanceCauseText" Text="" Foreground="#7F1D1D" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                        <TextBlock x:Name="GuidanceRemediationsText" Text="" Foreground="#374151" FontSize="11.5" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Content="エラー詳細を見る"
+                            Style="{StaticResource ActionButtonStyle}"
+                            VerticalAlignment="Center"
+                            Click="ErrorDetailButton_Click"/>
+                </Grid>
+            </Border>
         </StackPanel>
-        <!-- 横並びで ReceiverLog の上に配置 -->
-        <StackPanel Grid.Row="0" Grid.Column="1" Margin="10" Orientation="Horizontal" VerticalAlignment="Top">
-            <TextBox Name="JsonInputBox" Width="230" Height="30" Margin="0,0,10,0"
-                     TextWrapping="NoWrap" VerticalScrollBarVisibility="Hidden"/>
-            <Button Name="SendJsonButton" Content="送信" Width="50" Height="30"/>
-        </StackPanel>
 
-        <!-- ScannerLog（読み取り専用化） -->
-        <TextBox Grid.Row="1" Grid.Column="0" Margin="10" TextWrapping="Wrap"
-                 VerticalScrollBarVisibility="Auto" AcceptsReturn="True" IsReadOnly="True"
-                 Name="ScannerLog" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
+        <!-- ========================================================= -->
+        <!-- ② 最新カード情報パネル                                    -->
+        <!-- ========================================================= -->
+        <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-        <!-- ReceiverLog（読み取り専用化） -->
-        <TextBox Grid.Row="1" Grid.Column="1" Margin="10" TextWrapping="Wrap"
-                 VerticalScrollBarVisibility="Auto" AcceptsReturn="True" IsReadOnly="True"
-                 Name="ReceiverLog" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
+                <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                    <TextBlock Text="最新カード情報" FontWeight="Bold" FontSize="13" Foreground="#1F2937"/>
+                    <TextBlock x:Name="CardCounterText"
+                               DockPanel.Dock="Right"
+                               Text="読取成功: 0 件 / 失敗: 0 件"
+                               FontSize="11.5"
+                               Foreground="#6B7280"/>
+                </DockPanel>
 
-        <!-- ErrorLog（読み取り専用化） -->
-        <TextBox Grid.Row="1" Grid.Column="2" Margin="10" TextWrapping="Wrap"
-                 VerticalScrollBarVisibility="Auto" AcceptsReturn="True" IsReadOnly="True"
-                 Name="ErrorLog" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2.1*"/>
+                        <ColumnDefinition Width="1.5*"/>
+                        <ColumnDefinition Width="1.1*"/>
+                        <ColumnDefinition Width="2.1*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- PID + 全桁表示 -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="PID" Foreground="#6B7280" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Border Background="#F9FAFB" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="4" Padding="10,4">
+                            <TextBlock x:Name="LatestPidText"
+                                       Text="-"
+                                       FontFamily="Consolas"
+                                       FontSize="15"
+                                       FontWeight="Bold"
+                                       Foreground="#111827"/>
+                        </Border>
+                        <Button x:Name="RevealLatestPidButton"
+                                Content="全桁表示"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Padding="8,4"
+                                FontSize="11.5"
+                                IsEnabled="False"
+                                Click="RevealLatestPidButton_Click"/>
+                    </StackPanel>
+
+                    <!-- 読取日時 -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+                        <TextBlock Text="読取日時" Foreground="#6B7280" FontSize="11"/>
+                        <TextBlock x:Name="LatestReadTimeText" Text="-" FontFamily="Consolas" FontSize="12.5" Foreground="#111827"/>
+                    </StackPanel>
+
+                    <!-- 読取結果 -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="10,0,0,0">
+                        <TextBlock Text="読取結果" Foreground="#6B7280" FontSize="11"/>
+                        <TextBlock x:Name="LatestReadResultText" Text="-" FontSize="12.5" FontWeight="SemiBold" Foreground="#111827"/>
+                    </StackPanel>
+
+                    <!-- 送信状態 -->
+                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="10,0,0,0">
+                        <TextBlock Text="送信状態" Foreground="#6B7280" FontSize="11"/>
+                        <TextBlock x:Name="LatestSendStatusText" Text="-" FontSize="12.5" FontWeight="SemiBold" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- ========================================================= -->
+        <!-- ③ イベントモニター（時系列統合＋種類別フィルター）        -->
+        <!-- ========================================================= -->
+        <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="12,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- フィルターバー -->
+                <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="ShowDebugCheckBox"
+                                  Content="DEBUG表示"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,10,0"
+                                  FontSize="11.5"
+                                  Checked="FilterChanged"
+                                  Unchecked="FilterChanged"/>
+                        <TextBox x:Name="SearchFilterBox"
+                                 Width="170"
+                                 Height="26"
+                                 Padding="6,3"
+                                 VerticalContentAlignment="Center"
+                                 ToolTip="イベント名・メッセージ・関連IDで絞り込み"
+                                 TextChanged="SearchFilterBox_TextChanged"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="イベントモニター" FontWeight="Bold" FontSize="13" Foreground="#1F2937" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <RadioButton x:Name="FilterAllRadio" Content="すべて" Tag="ALL" IsChecked="True" Style="{StaticResource FilterRadioStyle}" Checked="FilterChanged"/>
+                        <RadioButton x:Name="FilterCardRadio" Content="カード" Tag="CARD" Style="{StaticResource FilterRadioStyle}" Checked="FilterChanged"/>
+                        <RadioButton x:Name="FilterReceiveRadio" Content="受信" Tag="RECEIVE" Style="{StaticResource FilterRadioStyle}" Checked="FilterChanged"/>
+                        <RadioButton x:Name="FilterSendRadio" Content="送信" Tag="SEND" Style="{StaticResource FilterRadioStyle}" Checked="FilterChanged"/>
+                        <RadioButton x:Name="FilterAckRadio" Content="ACK" Tag="ACK" Style="{StaticResource FilterRadioStyle}" Checked="FilterChanged"/>
+                        <RadioButton x:Name="FilterSystemRadio" Content="システム" Tag="SYSTEM" Style="{StaticResource FilterRadioStyle}" Checked="FilterChanged"/>
+                        <RadioButton x:Name="FilterErrorRadio" Content="エラー" Tag="ERROR" Style="{StaticResource FilterRadioStyle}" Checked="FilterChanged"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- 時系列統合 DataGrid -->
+                <DataGrid x:Name="EventGrid"
+                          Grid.Row="1"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          CanUserReorderColumns="False"
+                          CanUserSortColumns="False"
+                          SelectionMode="Single"
+                          SelectionUnit="FullRow"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="#E5E7EB"
+                          BorderBrush="#D1D5DB"
+                          BorderThickness="1"
+                          Background="White"
+                          RowHeight="26"
+                          EnableRowVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          SelectionChanged="EventGrid_SelectionChanged">
+                    <DataGrid.RowStyle>
+                        <Style TargetType="DataGridRow">
+                            <Setter Property="Background" Value="White"/>
+                            <Setter Property="Foreground" Value="#111827"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding LevelCode}" Value="ERROR">
+                                    <Setter Property="Background" Value="#FEF2F2"/>
+                                    <Setter Property="Foreground" Value="#991B1B"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding LevelCode}" Value="CRITICAL">
+                                    <Setter Property="Background" Value="#FEE2E2"/>
+                                    <Setter Property="Foreground" Value="#7F1D1D"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding LevelCode}" Value="WARN">
+                                    <Setter Property="Background" Value="#FFFBEB"/>
+                                    <Setter Property="Foreground" Value="#92400E"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding LevelCode}" Value="DEBUG">
+                                    <Setter Property="Foreground" Value="#6B7280"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.RowStyle>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="時刻" Binding="{Binding TimeDisplay}" Width="92">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="FontFamily" Value="Consolas"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Margin" Value="6,0"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="種類" Binding="{Binding CategoryCode}" Width="74">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Margin" Value="6,0"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="レベル" Binding="{Binding LevelCode}" Width="74">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Margin" Value="6,0"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="イベント" Binding="{Binding EventName}" Width="155">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Margin" Value="6,0"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="結果" Binding="{Binding Result}" Width="96">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Margin" Value="6,0"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="関連ID" Binding="{Binding CorrelationDisplay}" Width="108">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="FontFamily" Value="Consolas"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Margin" Value="6,0"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="内容" Binding="{Binding Message}" Width="*">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Margin" Value="6,0"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- イベント操作バー -->
+                <DockPanel Grid.Row="2" Margin="0,8,0,0">
+                    <TextBlock x:Name="EventCountText"
+                               DockPanel.Dock="Right"
+                               Text="表示 0 件 / 保持 0 件 (上限 2,000)"
+                               FontSize="11.5"
+                               Foreground="#6B7280"
+                               VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="AutoScrollCheckBox"
+                                  Content="自動スクロール ON"
+                                  IsChecked="True"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,12,0"
+                                  Checked="AutoScrollCheckBox_Changed"
+                                  Unchecked="AutoScrollCheckBox_Changed"/>
+                        <Button x:Name="CopyEventButton"
+                                Content="選択行コピー（マスク済）"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Margin="0,0,6,0"
+                                IsEnabled="False"
+                                Click="CopyEventButton_Click"/>
+                        <Button x:Name="ClearDisplayButton"
+                                Content="表示クリア"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Margin="0"
+                                Click="ClearDisplayButton_Click"/>
+                    </StackPanel>
+                </DockPanel>
+            </Grid>
+        </Border>
+
+        <!-- スプリッター -->
+        <GridSplitter Grid.Row="3"
+                      Height="6"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Center"
+                      Background="Transparent"
+                      ShowsPreview="True"/>
+
+        <!-- ========================================================= -->
+        <!-- ④ 選択イベント詳細ペイン                                  -->
+        <!-- ========================================================= -->
+        <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}" Padding="12,8">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="RevealSelectedPidButton"
+                                Content="PID全桁表示"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Padding="8,3"
+                                FontSize="11.5"
+                                Visibility="Collapsed"
+                                Click="RevealSelectedPidButton_Click"/>
+                        <Button x:Name="SelectedErrorDetailButton"
+                                Content="例外・エラー詳細"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Padding="8,3"
+                                FontSize="11.5"
+                                Visibility="Collapsed"
+                                Click="SelectedErrorDetailButton_Click"/>
+                    </StackPanel>
+                    <TextBlock Text="選択イベント詳細" FontWeight="Bold" FontSize="13" Foreground="#1F2937" VerticalAlignment="Center"/>
+                </DockPanel>
+
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="320"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左側: メタデータ -->
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="82"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="発生日時：" Foreground="#6B7280" FontSize="12" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="DetailTimestampText" Grid.Row="0" Grid.Column="1" Text="-" FontFamily="Consolas" FontSize="12" Margin="0,0,0,4"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="分類/レベル：" Foreground="#6B7280" FontSize="12" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="DetailCategoryLevelText" Grid.Row="1" Grid.Column="1" Text="-" FontSize="12" Margin="0,0,0,4"/>
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="関連ID：" Foreground="#6B7280" FontSize="12" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="DetailCorrelationText" Grid.Row="2" Grid.Column="1" Text="-" FontFamily="Consolas" FontSize="12" Margin="0,0,0,4"/>
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="処理時間：" Foreground="#6B7280" FontSize="12" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="DetailDurationText" Grid.Row="3" Grid.Column="1" Text="-" FontFamily="Consolas" FontSize="12" Margin="0,0,0,4"/>
+
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="イベント内容：" Foreground="#6B7280" FontSize="12" VerticalAlignment="Top"/>
+                            <TextBlock x:Name="DetailMessageText" Grid.Row="4" Grid.Column="1" Text="イベントを選択すると詳細が表示されます。" FontSize="12" TextWrapping="Wrap"/>
+                        </Grid>
+                    </ScrollViewer>
+
+                    <!-- 右側: 通信データ / 例外サマリー -->
+                    <DockPanel Grid.Column="2">
+                        <TextBlock DockPanel.Dock="Top" Text="通信データ（標準マスク済）" Foreground="#6B7280" FontSize="11.5" Margin="0,0,0,3"/>
+                        <TextBox x:Name="DetailPayloadBox"
+                                 IsReadOnly="True"
+                                 FontFamily="Consolas"
+                                 FontSize="12"
+                                 Background="#F9FAFB"
+                                 BorderBrush="#D1D5DB"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 AcceptsReturn="True"
+                                 Padding="6,4"/>
+                    </DockPanel>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- ========================================================= -->
+        <!-- 診断ツール（既定折りたたみ：運用画面の簡潔さを維持）      -->
+        <!-- ========================================================= -->
+        <Expander Grid.Row="5"
+                  Header="保守・診断ツール（エラーログ保存先 / 手動JSON送信）"
+                  Margin="0,8,0,0"
+                  IsExpanded="False"
+                  Foreground="#4B5563"
+                  FontSize="12">
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,4,0,0" Padding="10,8">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="OpenLogFolderButton"
+                                Content="エラーログフォルダを開く"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Click="OpenLogFolderButton_Click"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="診断JSON送信：" VerticalAlignment="Center" Foreground="#4B5563" Margin="0,0,6,0"/>
+                        <TextBox x:Name="DiagnosticJsonBox"
+                                 Width="380"
+                                 Height="26"
+                                 VerticalContentAlignment="Center"
+                                 FontFamily="Consolas"
+                                 Text="{}{&quot;version&quot;:1,&quot;type&quot;:&quot;ping&quot;}"/>
+                        <Button x:Name="SendDiagnosticJsonButton"
+                                Content="送信"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Click="SendDiagnosticJsonButton_Click"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Expander>
     </Grid>
 </Window>
